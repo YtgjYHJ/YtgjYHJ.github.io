@@ -9,9 +9,12 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='%234285F4'/%3E%3Crect x='32' y='26' width='28' height='12' rx='2' fill='%23222222'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:system-ui}
-#gameWrap{position:relative;width:100vw;height:100vh;background:#181818;overflow:hidden}
-#game{position:absolute;inset:0;display:block;touch-action:none}
+html,body{position:fixed;inset:0;width:100%;height:100%;background:#111;overflow:hidden;font-family:system-ui}
+#gameWrap{position:absolute;left:0;top:0;width:100%;height:100%;background:#181818;overflow:hidden}
+/* 界面顺时针旋转 90°：整块（画布+HUD+摇杆）一起转，尺寸在 JS 里换成视口的宽高互换 */
+#gameWrap.rotCW{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg)}
+/* 旋转后的摇杆位置由 applyRotJoys() 统一控制（单人/双人不同） */
+#game{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
 /* 小地图 */
 #minimap{position:absolute;top:12px;right:12px;width:130px;height:130px;background:rgba(8,12,22,0.88);border:1px solid rgba(255,255,255,0.25);border-radius:8px;pointer-events:none;z-index:4}
 #minimapLabel{position:absolute;top:124px;right:16px;color:rgba(255,255,255,0.6);font-size:10px;pointer-events:none;z-index:4;text-shadow:0 1px 2px #000}
@@ -73,6 +76,7 @@ html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:sys
 /* 左下角炮塔摇杆：款式与车身摇杆相同，负责炮塔转向 + 开火 */
 #joyHint2{position:fixed;left:48px;bottom:48px;width:95px;height:95px;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(255,255,255,0.10),rgba(255,255,255,0.04));border:2px solid rgba(255,255,255,0.32);border-radius:50%;pointer-events:none;z-index:3;box-shadow:0 2px 10px rgba(0,0,0,0.28)}
 #joyKnob2{width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,0.5);box-shadow:0 2px 6px rgba(0,0,0,0.4);transition:transform .05s}
+
 /* 双人 2P：P2 的移动/炮塔摇杆（与 P1 同款，仅 2P 模式显示） */
 #joyHint3,#joyHint4{position:fixed;width:95px;height:95px;display:none;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(255,255,255,0.10),rgba(255,255,255,0.04));border:2px solid rgba(255,255,255,0.32);border-radius:50%;pointer-events:none;z-index:3;box-shadow:0 2px 10px rgba(0,0,0,0.28)}
 #joyKnob3,#joyKnob4{width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,0.5);box-shadow:0 2px 6px rgba(0,0,0,0.4);transition:transform .05s}
@@ -114,8 +118,9 @@ html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:sys
 #pauseOverlay .restart{background:#546e7a}
 #pauseOverlay .home{background:#3949ab;box-shadow:0 4px 18px rgba(57,73,171,0.4)}
 #pauseOverlay button:active{transform:scale(0.96)}
-#pauseOverlay .optRow{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-#pauseOverlay .optRow button{background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);font-size:14px;padding:8px 22px}
+#pauseOverlay .optRow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;width:min(88vw,560px)}
+#pauseOverlay .optRow button{background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);font-size:13.5px;padding:11px 6px;margin:0;border-radius:9px;min-height:42px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pauseOverlay .optRow .devSetBtn{grid-column:1/-1} /* 开发者模式按钮占满整行，避免最后一行只剩一格 */
 #pauseOverlay .optRow button.on{background:#2e7d32;border-color:#66bb6a}
 /* 升级面板：右侧竖排，必然可见可点 */
 #ui{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;pointer-events:none;z-index:6}
@@ -132,10 +137,13 @@ html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:sys
   overflow-y:auto;
 }
 /* 触屏可拖滚动条（设置/强度详情/更新日志/升级面板） */
-.dsBar{position:absolute;right:2px;top:4px;bottom:4px;width:14px;background:rgba(255,255,255,0.08);border-radius:7px;z-index:9;touch-action:none;display:none;pointer-events:auto}
-.dsThumb{position:absolute;left:1px;right:1px;top:0;height:36px;border-radius:6px;background:rgba(255,255,255,0.45);touch-action:none;pointer-events:auto}
+.dsBar{position:fixed;right:1px;top:4px;bottom:4px;width:8px;background:rgba(255,255,255,0.07);border-radius:4px;z-index:300;touch-action:none;display:none;pointer-events:auto}
+.dsThumb{position:absolute;left:0;right:0;top:0;height:30px;border-radius:4px;background:rgba(255,255,255,0.42);touch-action:none;pointer-events:auto}
+@media (max-width:820px){.dsBar{width:6px}.dsThumb{height:26px}}
 .dsThumb:active{background:rgba(255,255,255,0.7)}
 #pauseOverlay::-webkit-scrollbar,#powerOverlay::-webkit-scrollbar,#upgradeBar::-webkit-scrollbar,#logList::-webkit-scrollbar{width:0;height:0}
+/* 界面元素随网页视口同比例缩放（窄屏不再溢出、遮挡成"漏层"） */
+#info,#info2,#ui,#pauseBtn,#powerInfo,#powerBar,#powerMarker,#minimap,#minimapLabel,#timer,#bossCd,#nestCd,#speedBar,#speedPct,#speedBar2,#speedPct2,#fps,#fpsBtn,#keyBtn,#devBadge,#joyHint,#joyHint2,#joyHint3,#joyHint4{zoom:var(--uz,1)}
 /* 坦克定位长按详解浮层 */
 #tierTip{
   display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
@@ -235,6 +243,7 @@ html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:sys
       <button id="fpsBtn" class="on" onclick="toggleFps()">帧率显示：开</button>
       <button id="speedBtn" class="on" onclick="toggleSpeedBar()">速度条显示：开</button>
       <button id="keyBtn" onclick="toggleKeyMove()">键盘移动：关</button>
+      <button id="rotateBtn" onclick="toggleRotateUI()">旋转界面：关</button>
       <button class="devSetBtn" onclick="openDevFromSettings()">开发者模式</button>
     </div>
   </div>
@@ -263,7 +272,7 @@ html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:sys
   </div>
   <div id="start">
     <h1>MiniDiep</h1>
-    <div class="ver">V118</div>
+    <div class="ver">V143</div>
     <div class="wm">制：<b>游条杆菌</b></div>
     <p>双摇杆操作：右下摇杆移动车身（带起步/刹停/转弯惯性）· 左下摇杆控制炮塔转向与开火<br>炮塔转动滞涩、开火有延迟，松手后停一秒再缓慢回正车身方向<br>打方块/三角/五边形升级加点，15级和30级可进化坦克<br>20级后出现Boss坦克，35级兵巢登场，击败得大量经验</p>
     <button onclick="openModeSelect()">开始游戏</button>
@@ -286,6 +295,7 @@ html,body{width:100%;height:100%;background:#111;overflow:hidden;font-family:sys
   <div id="over">
     <h1>坦克被摧毁</h1>
     <div class="st" id="overStats"></div>
+    <div id="deathMark" style="margin:8px 0 6px;font-size:15px;color:#ff8a80;font-weight:bold;letter-spacing:1px"></div>
     <div id="reviveTip" class="reviveTip"></div>
     <button id="reviveBtn" onclick="revive()">复活</button>
     <button onclick="startGame()">再来一局</button>
@@ -309,14 +319,76 @@ const jh4=document.getElementById("joyHint4"),jk4=document.getElementById("joyKn
 const fpsEl=document.getElementById("fps");
 let fpsFrames=0,fpsLast=performance.now();
 
+let uiRot=false; // 界面顺时针旋转 90°（竖屏手机可当作横屏玩）
 let W=0,H=0;
+let UIZ=1; // 界面缩放系数：随网页视口等比缩放，保证 HUD/按钮/摇杆比例一致
 function resize(){
-  W=canvas.clientWidth=window.innerWidth;
-  H=canvas.clientHeight=window.innerHeight;
-  canvas.width=W;canvas.height=H;
+  const vw=Math.round((window.visualViewport&&window.visualViewport.width)||window.innerWidth||360);
+  const vh=Math.round((window.visualViewport&&window.visualViewport.height)||window.innerHeight||640);
+  const cw=canvas.clientWidth||vw, ch=canvas.clientHeight||vh; // 实际显示尺寸（CSS 100%）
+  W=Math.max(1,cw);H=Math.max(1,ch);
+  canvas.width=W;canvas.height=H; // 位图与显示尺寸 1:1，坐标即像素
+  /* 直接写死像素尺寸：部分 WebView / 预览器里 100vh 不等于真实可视高度，会只占住上半屏 */
+  const gw=document.getElementById("gameWrap");
+  const gwW=uiRot?vh:vw, gwH=uiRot?vw:vh;
+  if(gw){gw.style.width=gwW+"px";gw.style.height=gwH+"px";}
+  canvas.style.width=gwW+"px";canvas.style.height=gwH+"px";
+  W=gwW;H=gwH;canvas.width=W;canvas.height=H;
+  document.body.style.width=vw+"px";document.body.style.height=vh+"px";
+  UIZ=Math.max(0.62,Math.min(1,Math.min(W/1920,H/1080))); // 以 1920×1080 为设计基准，只缩不放
+  document.documentElement.style.setProperty("--uz",UIZ.toFixed(3));
 }
-resize();window.addEventListener("resize",resize);
+resize();
+window.addEventListener("resize",resize);
+window.addEventListener("orientationchange",function(){setTimeout(resize,120);setTimeout(resize,400);});
+window.addEventListener("pageshow",function(){setTimeout(resize,80);});
+document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(resize,80);});
+if(window.visualViewport){window.visualViewport.addEventListener("resize",function(){setTimeout(resize,60);});}
+/* 移动端地址栏/工具栏收起会改变视口，启动后多补算几次 */
+[0,120,400,900,1800].forEach(function(t){setTimeout(resize,t);});
 
+/* 界面旋转：开启后整块旋转 90°，指针的屏幕位移需折算成旋转后的局部方向 */
+function rotV(dx,dy){return uiRot?[dy,-dx]:[dx,dy];}
+/* 旋转 90° 后局部与视觉的对应：局部右下=视觉左下，局部左下=视觉左上，局部右上=视觉右下，局部左上=视觉右上 */
+/* 摇杆定位彻底复位：清空四边的内联值，回到 CSS 默认，避免旋转/单手切换后残留 auto 造成错位 */
+function clearJoyPos(){
+  [jh,jh2,jh3,jh4].forEach(function(e){
+    if(!e)return;
+    e.style.left="";e.style.right="";e.style.top="";e.style.bottom="";
+  });
+}
+function applyRotJoys(){
+  if(!uiRot)return;
+  clearJoyPos();
+  [jh,jh2,jh3,jh4].forEach(function(e){e.style.transform="none";setBase(e,0,0);});
+  /* 旋转 90° 后：left/right 决定视觉上下（分屏两半），bottom/top 决定视觉左右两端 */
+  if(twoP){
+    jh.style.left="20px";jh.style.right="auto";jh.style.top="auto";jh.style.bottom="20px";   // P1 车身 → 上半屏·左端
+    jh2.style.left="20px";jh2.style.right="auto";jh2.style.bottom="auto";jh2.style.top="20px"; // P1 炮塔 → 上半屏·右端
+    jh3.style.left="auto";jh3.style.right="20px";jh3.style.top="auto";jh3.style.bottom="20px"; // P2 车身 → 下半屏·左端
+    jh4.style.left="auto";jh4.style.right="20px";jh4.style.bottom="auto";jh4.style.top="20px"; // P2 炮塔 → 下半屏·右端
+  }else{
+    /* 单人：原来两杆在同一行左右并排，旋转后改为同一列上下分开，才看得出界面转过来了 */
+    jh.style.left="20px";jh.style.right="auto";jh.style.top="auto";jh.style.bottom="20px";   // 车身 → 视觉左上
+    jh2.style.left="auto";jh2.style.right="20px";jh2.style.top="auto";jh2.style.bottom="20px"; // 炮塔 → 视觉左下
+  }
+}
+function toggleRotateUI(){
+  uiRot=!uiRot;
+  const gw=document.getElementById("gameWrap");
+  if(gw)gw.classList.toggle("rotCW",uiRot);
+  const b=document.getElementById("rotateBtn");
+  if(b){b.textContent="旋转界面："+(uiRot?"开":"关");b.classList.toggle("on",uiRot);} // 与其它开关一致：开启时变绿
+  resize();
+  if(uiRot){
+    if(started&&twoP)layout2P();
+    applyRotJoys();
+  }else{
+    // 关掉旋转：完整复位四边定位，再摆回原布局（这是摇杆错位/失效的根因）
+    clearJoyPos();
+    if(started&&twoP)layout2P(); else restoreJoyPos();
+  }
+}
 let started=false;
 let paused=false; // 升级暂停
 const worldSize=3200;
@@ -365,9 +437,44 @@ function smokeOutRadius(){
 }
 /* 烟雾弹槽位：5级后 5 发，否则 3 发 */
 function smokeCapacity(){return smokeLv>=5?5:3;}
-let playerHist=[];     // 玩家位置历史（AI 延迟平滑瞄准）
-let player2Hist=[];    // P2 位置历史（2P 时 AI 择近瞄准 P2）
+/* 位置历史：环形缓冲复用同一批对象（原来每帧 new，GC 抖动明显） */
+const HIST_CAP=32;
+function makeHist(){const H={b:[],h:0,n:0};for(let i=0;i<HIST_CAP;i++)H.b.push({x:0,y:0,t:-1e9});return H;}
+function histPush(H,x,y,t){const o=H.b[H.h];o.x=x;o.y=y;o.t=t;H.h=(H.h+1)%HIST_CAP;if(H.n<HIST_CAP)H.n++;}
+function histAt(H,i){return H.b[(H.h-1-i+HIST_CAP)%HIST_CAP];} // i=0 最新
+function histSample(H,now,ms){for(let i=0;i<H.n;i++){const o=histAt(H,i);if(now-o.t>=ms)return o;}return H.n?histAt(H,H.n-1):null;}
+let playerHist=makeHist();     // 玩家位置历史（AI 延迟平滑瞄准）
+let player2Hist=makeHist();    // P2 位置历史（2P 时 AI 择近瞄准 P2）
+/* 方块空间网格：方块不移动，只在增删时重建；子弹碰撞与视野裁剪靠它筛候选，省掉每个子弹遍历 200 个方块 */
+const GRID=512;
+let shapeGrid=null,shapeGridDirty=true;
+function markShapesDirty(){shapeGridDirty=true;}
+function rebuildShapeGrid(){
+  const n=Math.ceil(worldSize/GRID), g=new Array(n*n);
+  for(let i=0;i<g.length;i++)g[i]=[];
+  for(const sp of shapes){
+    const cx=Math.min(n-1,Math.max(0,(sp.x/GRID)|0)), cy=Math.min(n-1,Math.max(0,(sp.y/GRID)|0));
+    g[cy*n+cx].push(sp);
+  }
+  shapeGrid={g:g,n:n};shapeGridDirty=false;
+}
+/* 遍历 (x,y) 半径 rad 内的候选方块；回调返回 true 即停止并返回 true */
+function eachShapeNear(x,y,rad,fn){
+  if(shapeGridDirty||!shapeGrid)rebuildShapeGrid();
+  const n=shapeGrid.n,g=shapeGrid.g;
+  const x0=Math.max(0,((x-rad)/GRID)|0), x1=Math.min(n-1,((x+rad)/GRID)|0);
+  const y0=Math.max(0,((y-rad)/GRID)|0), y1=Math.min(n-1,((y+rad)/GRID)|0);
+  for(let cy=y0;cy<=y1;cy++){
+    const row=cy*n;
+    for(let cx=x0;cx<=x1;cx++){
+      const cell=g[row+cx];
+      for(let k=0;k<cell.length;k++){if(cell[k].hp>0&&fn(cell[k])===true)return true;}
+    }
+  }
+  return false;
+}
 let gameNow=0;         // 当前帧时间（供 AI 延迟采样）
+let fpsVal=60;         // 当前帧率（供"卡了卡了"判定）
 
 const stats=[
   {name:"生命"},{name:"伤害"},{name:"射速"},
@@ -607,9 +714,7 @@ class Enemy{
       }
     }
     const H=(tg===player)?playerHist:player2Hist;
-    let hist=null;
-    for(let i=H.length-1;i>=0;i--){if(gameNow-H[i].t>=350){hist=H[i];break;}}
-    if(!hist)hist=H[0]||tg;
+    const hist=histSample(H,gameNow,350)||tg;
     const dx=hist.x-this.x, dy=hist.y-this.y;
     const dist=Math.hypot(dx,dy);
     this.angle=anglerp(this.angle,Math.atan2(dy,dx),0.08); // 平滑转向（滞涩感，防瞬瞄）
@@ -693,8 +798,8 @@ function updateHud(){
     hb.style.background="linear-gradient(90deg,hsl("+hue+",72%,52%),hsl("+hue+",85%,45%))";
     hb.style.width=hpPct+"%";
   }
-  const hpTxt=Math.round(player.hp)+"/"+Math.round(player.hpMax);
-  if(c.hpTxt!==hpTxt){c.hpTxt=hpTxt;document.getElementById("hpText").textContent=hpTxt;}
+  const hpI=Math.round(player.hp),hpM=Math.round(player.hpMax);
+  if(c.hpA!==hpI||c.hpB!==hpM){c.hpA=hpI;c.hpB=hpM;document.getElementById("hpText").textContent=hpI+"/"+hpM;}
   const sc=player.score+"|"+player.mass.toFixed(1)+"|"+player.massTier;
   if(c.sc!==sc){
     c.sc=sc;
@@ -732,8 +837,8 @@ function updateHud2(){
     hb.style.background="linear-gradient(90deg,hsl("+hue+",72%,52%),hsl("+hue+",85%,45%))";
     hb.style.width=hpPct+"%";
   }
-  const hpTxt=Math.round(q.hp)+"/"+Math.round(q.hpMax);
-  if(c.hpTxt!==hpTxt){c.hpTxt=hpTxt;document.getElementById("hpText2").textContent=hpTxt;}
+  const hpI=Math.round(q.hp),hpM=Math.round(q.hpMax);
+  if(c.hpA!==hpI||c.hpB!==hpM){c.hpA=hpI;c.hpB=hpM;document.getElementById("hpText2").textContent=hpI+"/"+hpM;}
   const sc=q.score+"|"+q.mass.toFixed(1)+"|"+q.massTier;
   if(c.sc!==sc){
     c.sc=sc;
@@ -752,80 +857,90 @@ function updateHud2(){
 let upTarget=null; // 升级面板当前作用的玩家（null=P1）
 /* 升级面板：右侧竖排展示；顺序为 坦克定位（20级优先）→ 坦克进化（15/30级次之）→ 加点（属性/烟雾升级/分数/补充）；
    点数点完后如有未选择/未跳过的进化，保留面板待选择，全部处理完才自动继续 */
-/* ===== 触屏可拖滚动条：给可滚动浮层挂一条可手指拖动的滑轨 ===== */
-function initDragScroll(el,host){
+/* ===== 触屏可拖滚动条：滑轨挂在全屏 #game 上，按列表矩形定位，滚动时不会跟着内容漂 ===== */
+function initDragScroll(el){
   if(!el||el.__ds)return;
   el.__ds=true;
   el.style.scrollbarWidth="none";
   const bar=document.createElement("div");bar.className="dsBar";
   const th=document.createElement("div");th.className="dsThumb";bar.appendChild(th);
-  const mount=host||el;
-  try{if(getComputedStyle(mount).position==="static")mount.style.position="relative";}catch(e){}
-  mount.appendChild(bar);
   el.__dsBar=bar;el.__dsThumb=th;
+  /* 拖条挂在列表的 offsetParent 上（与列表同一坐标系），这样界面缩放/旋转都不会把位置甩偏 */
+  function host(){return el.offsetParent||document.body;}
   function refresh(){
     const vis=el.clientHeight,tot=el.scrollHeight;
-    if(!vis||tot<=vis+2){bar.style.display="none";return;}
+    if(!vis||el.offsetParent===null||tot<=vis+2){bar.style.display="none";return;}
+    const op=host();
+    if(bar.parentNode!==op)op.appendChild(bar);
+    const trackH=Math.max(1,el.offsetHeight);
     bar.style.display="block";
-    const h=Math.max(28,vis*vis/tot);
-    th.style.height=h+"px";
-    const barH=bar.clientHeight;
-    const max=tot-vis;
-    const travel=Math.max(0,barH-h);
-    th.style.top=(max>0?(el.scrollTop/max)*travel:0)+"px";
+    bar.style.position="absolute";
+    bar.style.right="auto";bar.style.bottom="auto";
+    bar.style.width="8px";bar.style.height=trackH+"px";
+    bar.style.left=(el.offsetLeft+el.offsetWidth-9)+"px";
+    bar.style.top=el.offsetTop+"px";
+    const h=Math.round(Math.max(22,Math.min(trackH,trackH*vis/tot)));
+    th.style.left="0px";th.style.top="0px";th.style.width="100%";th.style.height=h+"px";
+    const max=tot-vis,travel=Math.max(0,trackH-h);
+    th.style.top=Math.round((max>0?Math.max(0,Math.min(1,el.scrollTop/max)):0)*travel)+"px";
   }
-  let drag=false,startY=0,startTop=0;
-  th.addEventListener("pointerdown",function(e){
-    e.preventDefault();e.stopPropagation();
-    drag=true;startY=e.clientY;startTop=el.scrollTop;
-    try{th.setPointerCapture(e.pointerId);}catch(err){}
-  });
-  th.addEventListener("pointermove",function(e){
-    if(!drag)return;
-    e.preventDefault();
-    const vis=el.clientHeight,tot=el.scrollHeight,max=tot-vis;
-    const travel=bar.clientHeight-th.clientHeight;
-    if(travel<=0||max<=0)return;
-    el.scrollTop=startTop+((e.clientY-startY)/travel)*max;
-  });
-  ["pointerup","pointercancel"].forEach(function(ev){th.addEventListener(ev,function(){drag=false;});});
+  refresh();
+  let drag=false,startX=0,startY=0,startTop=0;
   bar.addEventListener("pointerdown",function(e){
-    if(e.target!==bar)return;
-    const r=bar.getBoundingClientRect();
-    el.scrollTop=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))*(el.scrollHeight-el.clientHeight);
+    if(!uiRot&&e.target===bar){ // 未旋转时点轨道空白处直接跳转
+      const r=bar.getBoundingClientRect();
+      el.scrollTop=Math.max(0,Math.min(1,(e.clientY-r.top)/Math.max(1,r.height)))*(el.scrollHeight-el.clientHeight);
+      refresh();return;
+    }
+    e.preventDefault();e.stopPropagation();
+    drag=true;startX=e.clientX;startY=e.clientY;startTop=el.scrollTop;
+    try{bar.setPointerCapture(e.pointerId);}catch(err){}
   });
+  bar.addEventListener("pointermove",function(e){
+    if(!drag)return;
+    e.preventDefault();e.stopPropagation();
+    const vis=el.clientHeight,tot=el.scrollHeight,max=tot-vis;
+    const travel=Math.max(0,el.offsetHeight-th.offsetHeight);
+    if(travel<=0||max<=0)return;
+    const d=rotV(e.clientX-startX,e.clientY-startY); // 屏幕位移折算到列表自身的上下方向
+    el.scrollTop=startTop+(d[1]/travel)*max;
+    refresh();
+  });
+  ["pointerup","pointercancel"].forEach(function(ev){bar.addEventListener(ev,function(){drag=false;});});
   el.addEventListener("scroll",refresh,{passive:true});
   el.__dsRefresh=refresh;
-  setTimeout(refresh,60);
 }
 /* 需要拖动的浮层：设置、强度详情、更新日志、升级加点面板 */
 function setupDragScrolls(){
-  ["pauseOverlay","powerOverlay"].forEach(function(id){
+  ["pauseOverlay","powerOverlay","upgradeBar","logList"].forEach(function(id){
     const el=document.getElementById(id);
     if(el)initDragScroll(el);
   });
-  // 更新日志列表会被 innerHTML 重建一次，拖条挂到外层 #logOverlay（留出底部关闭按钮）
-  const ll=document.getElementById("logList"),lo=document.getElementById("logOverlay");
-  if(ll)initDragScroll(ll,lo||undefined);
-  if(ll&&ll.__dsBar)ll.__dsBar.style.bottom="62px";
-  // 升级面板内容会随加点刷新（innerHTML 清空），拖条挂到外层 #ui 上
-  const ub=document.getElementById("upgradeBar"),ui=document.getElementById("ui");
-  if(ub)initDragScroll(ub,ui||undefined);
+  let lastW=0,lastH=0;
   setInterval(function(){
+    const w=innerWidth,h=innerHeight;
+    const sized=(w!==lastW||h!==lastH);
+    if(sized){lastW=w;lastH=h;}
     ["pauseOverlay","powerOverlay","upgradeBar","logList"].forEach(function(id){
       const el=document.getElementById(id);
-      if(el&&el.__dsRefresh&&el.offsetParent!==null)el.__dsRefresh();
+      if(el&&el.__dsRefresh)el.__dsRefresh(); // 隐藏时也要刷新，否则拖条会残留
     });
-  },400);
+  },150);
 }
 setupDragScrolls();
 function showUpgrade(){
   const T=upTarget||player; // 2P：面板作用于升级的那位玩家（P1 或 P2）
-  if(twoP){ // 双人分屏：面板出现在升级者所在半屏的中央
+  if(twoP){ // 双人分屏：面板出现在升级者所在半屏的中央，两侧统一宽度
     const ui=document.getElementById("ui");
     if(ui){ui.style.left=(T===player2?"75%":"25%");ui.style.right="auto";ui.style.top="50%";ui.style.transform="translate(-50%,-50%)";}
+    upgradeBar.style.width=Math.max(168,Math.floor(W/2*0.84))+"px";
+    upgradeBar.style.maxWidth=upgradeBar.style.width;
+    upgradeBar.style.boxSizing="border-box";
+  }else{
+    upgradeBar.style.width="auto";upgradeBar.style.maxWidth="none";
   }
   upgradeBar.style.display="flex";upgradeBar.innerHTML="";
+  if(upgradeBar.__dsRefresh){setTimeout(upgradeBar.__dsRefresh,40);}
   const pts=document.createElement("div");
   pts.className="ptsRow";
   pts.textContent=(T===player2?"玩家2 · ":"")+((supplyMode&&T===player)?"补给点数":"升级点数")+": "+T.points+" 点";
@@ -1093,7 +1208,7 @@ const CHANGELOG=[
 {v:59,t:"炮塔与车身双摇杆分离（左下炮塔 转向+开火）",d:"—"},
 {v:60,t:"炮塔与车身拆成两个独立建模",d:"—"},
 {v:61,t:"重新建模，修复移动平移感",d:"—"},
-{v:62,t:"文件统一命名 MiniDiep+版本号",d:"—"},
+  {v:62,t:"文件统一命名 MiniDiep+版本号",d:"—"},
 {v:63,t:"射速下限调整",d:"—"},
 {v:64,t:"射速下限降到 1 帧",d:"—"},
 {v:65,t:"子弹碰到边界消失",d:"—"},
@@ -1149,8 +1264,34 @@ const CHANGELOG=[
 {v:115,t:"双人血条改为单人同款渐变条，分置左右半屏；中缝只留小地图，其余信息隐藏",d:"2026-11-13"},
 {v:116,t:"双人保留游玩计时、设置按钮回原位、速度条左右各一条、AI 择近攻击；P2 补残骸/兵巢碰撞",d:"2026-11-16"},
 {v:117,t:"双人升级面板出现在升级者所在半屏中央；小地图分屏时 P1/P2 各一个视野框",d:"2026-11-16"},
-{v:118,t:"设置/强度详情/更新日志/升级面板加触屏可拖滚动条",d:"2026-11-16"}
+{v:118,t:"设置/强度详情/更新日志/升级面板加触屏可拖滚动条",d:"2026-11-16"},
+{v:119,t:"全部界面元素随网页视口同比例缩放，修复窄屏下界面溢出遮挡",d:"2026-11-19"},
+{v:120,t:"修复画布不铺满/漏层：画布强制 100% 视口并多次校尺寸，竖屏工具栏收起也能自适应",d:"2026-11-19"},
+{v:121,t:"布局改为实测像素撑满（不依赖 vh），body 固定视口防撑宽，修复部分 App/WebView 只显示上半屏",d:"2026-11-19"},
+{v:122,t:"设置新增“旋转界面”，可将整个游戏界面顺时针旋转 90°，指针方向自动换算",d:"2026-11-21"},
+{v:123,t:"旋转后修复摇杆整体朝向（含双人四摇杆）、拖条方向与水平朝向，设置按钮改两列长方形",d:"2026-11-22"},
+{v:124,t:"修复单手模式与旋转界面先后切换导致摇杆位置错乱",d:"2026-11-22"},
+{v:125,t:"摇杆本体改为跟随图标一起移动（图标45%+底座55%，总手感不变）",d:"2026-11-22"},
+{v:126,t:"摇杆底盘改用伪元素承载，容器与触摸判定区域不再位移，修复摇杆拖不动/失灵",d:"2026-11-22"},
+{v:127,t:"回退摇杆底盘跟随（底盘与判定框固定），双人摇杆按下即重新占用，修复按不动与重叠",d:"2026-11-23"},
+{v:128,t:"修复旋转界面后摇杆没人清 bottom 而错位/按不到：旋转与布局切换前统一清空四边定位",d:"2026-11-23"},
+{v:129,t:"触摸增加 window 兜底接管，canvas 收不到触摸时摇杆依然可用",d:"2026-11-23"},
+{v:130,t:"双人升级改为不暂停全局（面板只在该玩家半屏，另一人照常行动），修复双人动不了",d:"2026-11-23"},
+{v:131,t:"双人摇杆改为 document 捕获阶段接管并放大命中区，任何遮挡/拦截都拦不住触摸",d:"2026-11-23"},
+{v:132,t:"摇杆圆圈自身接管按下（pointer-events:auto），不再依赖 canvas 是否收到触摸",d:"2026-11-23"},
+{v:133,t:"摇杆满行程从60px降到34px，手指拖到圆圈边缘即满速，转向与移动跟手",d:"2026-11-23"},
+{v:134,t:"摇杆锚点改为手指按下点（原来锚在圆心，按在圆心上方往下拖会被判成向上）",d:"2026-11-23"},
+{v:135,t:"输入层重构：命中/按下/移动/松开收敛为单一入口，删除 pointer 与四路重复触摸通道",d:"2026-11-24"},
+{v:136,t:"双人升级恢复暂停、P2 升级面板与 P1 同宽同比例、主计时不再受任何暂停影响",d:"2026-11-24"},
+{v:137,t:"回到首页时主计时清零（重开一局同样归零）",d:"2026-11-24"},
+{v:138,t:"击败残骸得 1 经验 1 分，残骸爆炸波及方块/AI/兵巢的击杀全部记给击毁者",d:"2026-11-24"},
+{v:140,t:"性能优化：方块空间网格碰撞、位置历史环形缓冲、子弹就地压缩、分屏视野裁剪；清理死代码",d:"2026-11-27"},
+{v:141,t:"新增死亡标记：按优先级给出死因（炸队友·非PVP/一秒被秒/卡顿/早夭/复活再死/围殴/满级/差五级/残骸爆炸/背刺/小兵），同优先级多条分行列出；双人各自半屏飘字",d:"2026-11-27"},
+{v:142,t:"死亡标记：PVP 被对手打死只显示\"掉！\"；合作模式被队友打死为\"不是有人炸队友\"",d:"2026-11-27"},
+{v:143,t:"主页版本号改为自动读取更新日志最新版，不再写死",d:"2026-11-27"}
 ];
+/* 主页版本号：直接取更新日志最新一条，避免忘记改 */
+(function(){try{const el=document.querySelector(".ver");if(el&&typeof CHANGELOG!=="undefined")el.textContent="V"+Math.max.apply(null,CHANGELOG.map(function(x){return x.v;}));}catch(e){}})();
 function openModeSelect(){document.getElementById("modeOverlay").style.display="flex";}
 function closeModeSelect(){document.getElementById("modeOverlay").style.display="none";}
 function openLog(){
@@ -1160,54 +1301,14 @@ function openLog(){
     el.dataset.built="1";
   }
   document.getElementById("logOverlay").style.display="flex";
+  kickDrag("logList");
 }
-function closeLog(){document.getElementById("logOverlay").style.display="none";}
+function closeLog(){document.getElementById("logOverlay").style.display="none";kickDrag("logList");}
 /* ===== 双人 2P ===== */
 /* 2P 摇杆判定：4 个摇杆矩形外扩 40px */
-function pick4Joy(x,y){
-  const list=[[p1Aim,jh2],[p1Move,jh],[p2Aim,jh4],[p2Move,jh3]];
-  for(const it of list){
-    const r=it[1].getBoundingClientRect();
-    if(x>=r.left-40&&x<=r.right+40&&y>=r.top-40&&y<=r.bottom+40)return it;
-  }
-  return null;
-}
-/* 2P 四摇杆统一走全局指针事件（canvas 上的 touch 会被右侧 UI 遮挡而收不到） */
-function handle2PPD(e){
-  if(!started||paused||!twoP)return;
-  const hit=pick4Joy(e.clientX,e.clientY);
-  if(!hit)return;
-  const inp=hit[0],el=hit[1];
-  if(inp.active)return;
-  const a=joyAnchor(el);
-  inp.active=true;inp.id=e.pointerId;inp.ox=a[0];inp.oy=a[1];inp.x=0;inp.y=0;
-  e.preventDefault();
-}
-function handle2PPM(e){
-  if(!started||paused||!twoP)return;
-  let inp=null,knob=null;
-  if(e.pointerId===p1Move.id){inp=p1Move;knob=jk;}
-  else if(e.pointerId===p1Aim.id){inp=p1Aim;knob=jk2;}
-  else if(e.pointerId===p2Move.id){inp=p2Move;knob=jk3;}
-  else if(e.pointerId===p2Aim.id){inp=p2Aim;knob=jk4;}
-  if(!inp)return;
-  let dx=e.clientX-inp.ox,dy=e.clientY-inp.oy,d=Math.hypot(dx,dy);
-  const m=60;if(d>m){dx=dx/d*m;dy=dy/d*m;}
-  inp.x=dx/m;inp.y=dy/m;
-  knob.style.transform="translate("+(inp.x*28).toFixed(1)+"px,"+(inp.y*28).toFixed(1)+"px)";
-  e.preventDefault();
-}
-function handle2PPU(e){
-  const list=[[p1Move,jk],[p1Aim,jk2],[p2Move,jk3],[p2Aim,jk4]];
-  for(const it of list){
-    if(e.pointerId===it[0].id){it[0].active=false;it[0].id=null;it[0].x=0;it[0].y=0;it[1].style.transform="translate(0px,0px)";}
-  }
-}
-window.addEventListener("pointerdown",handle2PPD,{passive:false,capture:true});
-window.addEventListener("pointermove",handle2PPM,{passive:false,capture:true});
-window.addEventListener("pointerup",handle2PPU,true);
-window.addEventListener("pointercancel",handle2PPU,true);
+/* 2P 摇杆：已并入下面的统一输入层，旧的 pointer / 多路触摸分支全部移除 */
 function layout2P(){
+  clearJoyPos();
   const sb=document.getElementById("smokeBtn");if(sb)sb.style.display="none"; // 2P 隐藏烟雾按钮（避免与四摇杆冲突）
   jh3.style.display="flex";jh4.style.display="flex";
   /* 四摇杆贴底：每侧上=车身、下=炮塔，避开小地图/升级按钮/强度条 */
@@ -1308,8 +1409,10 @@ function update2PWithJoys(p,move,aim){
 function respawn2P(p,isP1){
   p.x=worldSize/2+(isP1?-120:120);p.y=worldSize/2+80;
   p.hp=p.hpMax;p.vx=0;p.vy=0;p.angle=0;p.bodyAngle=0;
+  p.hitAt=0;p.respawnAt=performance.now();p.lifeStart=performance.now(); // 复活后重新计时（用于"没完…唉完了"）
 }
-function p2Die(){
+function p2Die(cause){
+  flashDeathMark(deathMarkP2,evalDeathMark(player2,cause||{kind:'none'}));
   addWreck(player2.x,player2.y,player2.r,player2.mass,player2.angle,player2.tank,false,player2.vx,player2.vy);
   player2.hp=0;p2DeadTimer=180;
   if(twoP==='pvp'){p1Kills++;checkPvpWin();}
@@ -1344,15 +1447,31 @@ function draw2PHud(){
   ctx.textBaseline="middle";ctx.textAlign="left";
   /* 血条已改为各自半屏的单人同款 DOM 条，这里只留比分与复活提示 */
   if(twoP==='pvp'){
-    ctx.fillStyle="#fff";ctx.font="16px sans-serif";ctx.textAlign="center";
-    ctx.fillText(p1Kills+" : "+p2Kills,W/2,18);ctx.textAlign="left";
+    ctx.fillStyle="#fff";ctx.font=Math.round(16*UIZ)+"px sans-serif";ctx.textAlign="center";
+    ctx.fillText(p1Kills+" : "+p2Kills,W/2,Math.round(18*UIZ));ctx.textAlign="left";
   }
   if(p1DeadTimer>0||p2DeadTimer>0){
     const pd=p1DeadTimer>0?p1DeadTimer:p2DeadTimer;
-    ctx.fillStyle="#fff";ctx.font="14px sans-serif";ctx.textAlign="center";
-    ctx.fillText((p1DeadTimer>0?"P1":"P2")+" 复活中 "+Math.ceil(pd/60)+"s",W/2,H/2+90);
+    ctx.fillStyle="#fff";ctx.font=Math.round(14*UIZ)+"px sans-serif";ctx.textAlign="center";
+    ctx.fillText((p1DeadTimer>0?"P1":"P2")+" 复活中 "+Math.ceil(pd/60)+"s",W/2,H/2+Math.round(90*UIZ));
     ctx.textAlign="left";
   }
+  /* 死因飘字：各自半屏中央，2.6 秒后淡出 */
+  const _nowMs=performance.now();
+  function dmFlash(o,cx){
+    if(_nowMs>=o.until)return;
+    const lines=Array.isArray(o.t)?o.t:(o.t?[o.t]:[]);
+    if(!lines.length)return;
+    const a=Math.min(1,(o.until-_nowMs)/600);
+    ctx.save();
+    ctx.globalAlpha=a;ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font="bold "+Math.round(17*UIZ)+"px sans-serif";
+    ctx.fillStyle="#ff8a80";
+    const lh=Math.round(22*UIZ), y0=H*0.76-(lines.length-1)*lh/2;
+    for(let i=0;i<lines.length;i++)ctx.fillText(lines[i],cx,y0+i*lh);
+    ctx.restore();
+  }
+  dmFlash(deathMarkP1,W*0.25);dmFlash(deathMarkP2,W*0.75);
 }
 function startGame(mode){
   twoP=(mode==='pvp'||mode==='coop')?mode:false;
@@ -1374,7 +1493,12 @@ function startGame(mode){
   aimTouch.active=false;aimTouch.id=null;aimTouch.x=0;aimTouch.y=0;
   jh2.style.opacity=singleHand?"0":"1"; // 单手模式开：炮塔摇杆保持透明
   if(twoP)layout2P();else{exit2PLayout();restoreJoyPos();} // 双人：四摇杆布局；单人：原布局
+  if(uiRot)applyRotJoys(); // 旋转下再按视觉位置摆一次摇杆
   init();
+  player.lifeStart=performance.now();player.hitAt=0;player.respawnAt=0; // 本命计时起点（与 gameNow 同一时钟）
+  if(player2){player2.lifeStart=performance.now();player2.hitAt=0;player2.respawnAt=0;}
+  deathMarkP1.until=0;deathMarkP1.t=[];deathMarkP2.until=0;deathMarkP2.t=[];
+  const _dm=document.getElementById("deathMark");if(_dm)_dm.textContent="";
   updateSmokeBtn(); // 烟雾弹按钮状态（player 已创建）
   started=true;
 }
@@ -1405,6 +1529,7 @@ function updateCd(){
   }
 }
 /* 设置：优先级最高，任何界面（含初始界面、升级加点时）点击均进入设置 */
+function kickDrag(id){const e=document.getElementById(id);if(!e||!e.__dsRefresh)return;e.__dsRefresh();setTimeout(e.__dsRefresh,60);}
 function openSettings(){
   upgradeBar.style.display="none"; // 关闭升级面板（若有）
   document.getElementById("powerOverlay").style.display="none";
@@ -1412,15 +1537,17 @@ function openSettings(){
   touch.active=false;touch.x=0;touch.y=0;hideJoy();aimTouch.active=false;aimTouch.x=0;aimTouch.y=0;hideAimJoy();
   paused=true;
   document.getElementById("pauseOverlay").style.display="flex";
+  kickDrag("pauseOverlay");
 }
 function resumeGame(){
   document.getElementById("pauseOverlay").style.display="none";
+  kickDrag("pauseOverlay");
   if(!started){document.getElementById("start").style.display="flex";return;} // 未开始时返回初始界面
   if(player&&player.points>0){showUpgrade();paused=true;return;} // 还有剩余点数：保持暂停继续加点
   paused=false;
 }
 /* 强度详情：点击进度条 → 暂停并弹出详细说明 */
-function openPowerInfo(){
+function openPowerInfo(){kickDrag("powerOverlay");
   if(!started||paused)return; // 升级/暂停中忽略
   paused=true;
   touch.active=false;touch.x=0;touch.y=0;hideJoy();aimTouch.active=false;aimTouch.x=0;aimTouch.y=0;hideAimJoy();
@@ -1500,10 +1627,41 @@ function devCancel(){
   paused=true;
   document.getElementById("pauseOverlay").style.display="flex"; // 取消则回到游戏设置面板（保持暂停）
 }
-function die(){
+/* ===== 死亡标记：按优先级挑一条显示（数字越大越优先，同优先级随机） ===== */
+let deathMarkP1={t:[],until:0}, deathMarkP2={t:[],until:0};
+function flashDeathMark(o,list){o.t=list;o.until=performance.now()+2600;}
+function evalDeathMark(p,cause){
+  const now=gameNow, list=[];
+  const add=function(pr,t){list.push({p:pr,t:t});};
+  const k=(cause&&cause.k)||null, kind=cause?cause.kind:'none';
+  /* PVP 专用：被对手（队友位）打死只显示"掉！"，不与其他条目并列 */
+  if(twoP==='pvp'&&(k===player2||(k===player&&p===player2)))return ["掉！"];
+  /* 6 级：队友击杀 / 一秒内被秒 / 卡顿 */
+  if(twoP==='coop'&&(k===player2||(k===player&&p===player2)))add(6,"不是有人炸队友"); // 合作模式被队友打死
+  if(p.hitAt&&now-p.hitAt<=1000)add(6,"这你秒我？");
+  if(fpsVal<25)add(6,"卡了卡了");
+  /* 5 级：开局十秒 / 复活五秒 */
+  if(now-(p.lifeStart||now)<10000)add(5,Math.random()<0.5?"落地成盒":"早夭");
+  if(p.respawnAt&&now-p.respawnAt<5000)add(5,"没完…唉完了");
+  /* 4 级：围殴 / 满级 / 差五级满级 */
+  let near=0;
+  for(let i=0;i<enemies.length;i++){const e=enemies[i],dx=e.x-p.x,dy=e.y-p.y;if(dx*dx+dy*dy<40000)near++;}
+  if(near>=6)add(4,"死于钢铁洪流");
+  if(p.level>=50)add(4,"神的陨落");
+  else if(p.level>=45)add(4,"飞升是骗局");
+  /* 3/2/1 级：具体凶手 */
+  if(kind==='wreck')add(3,"在爆炸的冲击波中被掀翻了");
+  if(k&&k.invisible)add(2,"被背刺了");
+  if(kind==='tank'&&k&&k!==player2&&k!==player&&!k.invisible)add(1,"给小兵打死了");
+  if(!list.length)return ["不明"];
+  let best=0;for(const x of list)if(x.p>best)best=x.p;
+  return list.filter(function(x){return x.p===best;}).map(function(x){return x.t;}); // 同优先级全部列出
+}
+function die(cause){
+  const _mk=evalDeathMark(player,cause||{kind:'none'});
   if(twoP){
     addWreck(player.x,player.y,player.r,player.mass,player.angle,player.tank,false,player.vx,player.vy);
-    player.hp=0;p1DeadTimer=180;
+    player.hp=0;p1DeadTimer=180;flashDeathMark(deathMarkP1,_mk);
     if(twoP==='pvp'){p2Kills++;checkPvpWin();}
     return;
   }
@@ -1518,6 +1676,7 @@ function die(){
   document.getElementById("devOverlay").style.display="none";
   document.getElementById("devBadge").style.display="none";
   document.getElementById("overStats").innerHTML="等级 <b>"+player.level+"</b> · 分数 <b>"+player.score+"</b> · 击杀 <b>"+player.kills+"</b>";
+  document.getElementById("deathMark").innerHTML=(Array.isArray(_mk)?_mk:[_mk]).join("<br>");
   /* 复活判定：分数 >= 所需则草绿色可复活，不足则灰色禁用并注明 */
   const can=player.score>=reviveCost;
   const rb=document.getElementById("reviveBtn");
@@ -1542,7 +1701,7 @@ function revive(){
   reviveCost*=2; // 每一次复活所需分数是上一次的两倍
   player.hp=player.hpMax;
   player.x=worldSize/2;player.y=worldSize/2; // 回到出生点
-  player.exp=0;
+  player.exp=0;player.hitAt=0;player.respawnAt=performance.now();player.lifeStart=performance.now();
   document.getElementById("over").style.display="none";
   started=true;
   paused=false;
@@ -1557,33 +1716,62 @@ function addWreck(x,y,r,mass,angle,tank,isNest,vx,vy){
 }
 /* 残骸爆炸：被击毁（非自然消亡）时 50% 概率触发；半径150px、100 伤害；
    波及玩家/AI/Boss/兵巢/其它残骸（残骸被炸毁也 50% 连锁爆炸） */
-function wreckExplode(x,y){
+/* 残骸爆炸：owner = 击毁该残骸的玩家（可为 null）。爆炸波及的击杀全部记在 owner 头上 */
+function wreckExplode(x,y,owner){
   if(Math.random()>=0.5)return;
   explosions.push({x:x,y:y,r:0,maxR:150});
   const rng=150;
   if(Math.hypot(player.x-x,player.y-y)<rng+player.r){
+    if(!player.hitAt)player.hitAt=gameNow;
     player.hp-=100;
-    if(player.hp<=0){player.hp=0;die();}
+    if(player.hp<=0){player.hp=0;die({kind:'wreck'});}
+  }
+  if(player2&&Math.hypot(player2.x-x,player2.y-y)<rng+player2.r){
+    if(!player2.hitAt)player2.hitAt=gameNow;
+    player2.hp-=100;
+    if(player2.hp<=0){player2.hp=0;p2Die({kind:'wreck'});}
   }
   for(let ei=enemies.length-1;ei>=0;ei--){
     const e=enemies[ei];
     if(Math.hypot(e.x-x,e.y-y)<rng+e.r){
       e.hp-=100;
-      if(e.hp<=0){addWreck(e.x,e.y,e.r,e.mass,e.angle,undefined,false,e.vx,e.vy);enemies.splice(ei,1);}
+      if(e.hp<=0){
+        if(owner){owner.kills++;owner.score+=e.score||100;owner.gainExp(e.exp||30);} // 归击毁残骸的玩家
+        addWreck(e.x,e.y,e.r,e.mass,e.angle,undefined,false,e.vx,e.vy);enemies.splice(ei,1);
+      }
+    }
+  }
+  for(let si=shapes.length-1;si>=0;si--){
+    const sh=shapes[si];
+    if(Math.hypot(sh.x-x,sh.y-y)<rng+sh.r){
+      sh.hp-=100;
+      if(sh.hp<=0){
+        if(owner)owner.gainExp(sh.exp); // 方块只产经验
+        shapes.splice(si,1);
+        if(shapes.length<200&&player.level<50)shapes.push(new Shape());
+        markShapesDirty();
+      }
     }
   }
   for(let wi=wrecks.length-1;wi>=0;wi--){
     const w=wrecks[wi];
     if(Math.hypot(w.x-x,w.y-y)<rng+w.r){
       w.hp-=100;
-      if(w.hp<=0){const ex=w.x,ey=w.y;wrecks.splice(wi,1);wreckExplode(ex,ey);} // 链式爆炸
+      if(w.hp<=0){
+        const ex=w.x,ey=w.y;wrecks.splice(wi,1);
+        if(owner){owner.gainExp(1);owner.score+=1;} // 连锁炸掉的残骸同样算 1 经验 1 分
+        wreckExplode(ex,ey,owner); // 链式爆炸继承归属
+      }
     }
   }
   for(let ni=nests.length-1;ni>=0;ni--){
     const n=nests[ni];
     if(Math.hypot(n.x-x,n.y-y)<rng+n.r){
       n.hp-=100;
-      if(n.hp<=0){addWreck(n.x,n.y,n.r,undefined,0,undefined,true,0,0);nests.splice(ni,1);}
+      if(n.hp<=0){
+        if(owner){owner.kills++;owner.score+=n.score;owner.gainExp(n.exp);}
+        addWreck(n.x,n.y,n.r,undefined,0,undefined,true,0,0);nests.splice(ni,1);
+      }
     }
   }
 }
@@ -1673,11 +1861,12 @@ function init(){
     player2.hp=player2.hpMax;player2.statLv=[0,0,0,0,0,0,0,0]; // P2 独立等级/属性/经验
   }else player2=null;
   [p1Move,p1Aim,p2Move,p2Aim].forEach(function(i){i.active=false;i.id=null;i.x=0;i.y=0;});
-  p1DeadTimer=0;p2DeadTimer=0;p1Kills=0;p2Kills=0;shapes=[];bullets=[];enemies=[];nests=[];wrecks=[];
+  p1DeadTimer=0;p2DeadTimer=0;p1Kills=0;p2Kills=0;shapes=[];bullets=[];enemies=[];nests=[];wrecks=[];markShapesDirty();
   nestStarted=false;nestTimer=0;nestAIAcc=0; // 兵巢生成/爆兵节奏重置
   scorePopShown=false;document.getElementById("scorePop").classList.remove("show"); // 分数弹图重置
   devMode=false;dev45Pending=false; // 每局重置开发者状态
   for(let i=0;i<220;i++) shapes.push(new Shape());
+  markShapesDirty();
   if(twoP!=='pvp')for(let i=0;i<10;i++) enemies.push(spawnEnemy()); // PVP：纯对枪，不生成 AI
 }
 
@@ -1697,6 +1886,10 @@ function toggleKeyMove(){
 /* 暂停界面选项：单手模式 / 左右手交换 */
 function restoreJoyPos(){
   /* 恢复两个摇杆的固定位置（受左右手交换影响）；烟雾按钮跟随炮塔摇杆对称移动 */
+  if(uiRot){applyRotJoys();return;} // 旋转界面开启时一律用旋转布局，避免被这里复位
+  clearJoyPos();
+  jh.style.bottom="48px";jh.style.top="auto";
+  jh2.style.bottom="48px";jh2.style.top="auto";
   const sb=document.getElementById("smokeBtn");
   if(swapHands){ // 交换：车身摇杆去左下，炮塔摇杆去右下
     jh.style.left="48px";jh.style.right="auto";
@@ -1715,14 +1908,16 @@ function toggleSingleHand(){
   b.textContent="单手模式："+(singleHand?"开":"关");
   b.classList.toggle("on",singleHand);
   jh2.style.opacity=singleHand?"0":"1"; // 单手模式：炮塔摇杆透明不可见
-  if(!singleHand){restoreJoyPos();}
+  if(uiRot)applyRotJoys();                        // 旋转中：按旋转布局重摆
+  else if(twoP)layout2P();                        // 双人：四摇杆布局，不能用单人布局（否则与 P2 重叠）
+  else if(!singleHand)restoreJoyPos();
 }
 function toggleSwapHands(){
   swapHands=!swapHands;
   const b=document.getElementById("swapHandsBtn");
   b.textContent="左右手交换："+(swapHands?"开":"关");
   b.classList.toggle("on",swapHands);
-  restoreJoyPos();
+  if(uiRot)applyRotJoys(); else if(twoP)layout2P(); else restoreJoyPos();
 }
 /* 帧率显示开关（设置持久保留） */
 let showFps=true;
@@ -1758,6 +1953,7 @@ function backToHome(){
   touch.active=false;touch.x=0;touch.y=0;hideJoy();aimTouch.active=false;aimTouch.x=0;aimTouch.y=0;hideAimJoy();
   if(twoP){exit2PLayout();twoP=false;}
   started=false;
+  playTime=0;updateTimer(); // 回到首页：主计时清零
   document.getElementById("start").style.display="flex";
 }
 /* 双摇杆触屏控制：按在右下摇杆区域 = 车身移动；按在左下摇杆区域 = 炮塔转向+开火（双指可同时操作） */
@@ -1765,8 +1961,10 @@ function backToHome(){
 function pushApart(a,b,scaleA,scaleB,kick){
   if(kick===undefined)kick=true; // 默认：残骸被撞开时获得正确方向的惯性（朝远离方向滑出）
   const dx=b.x-a.x, dy=b.y-a.y;
-  const d=Math.hypot(dx,dy);
   const min=a.r+b.r;
+  const d2=dx*dx+dy*dy;
+  if(d2>=min*min)return; // 先用平方比较早退：绝大多数配对在这里就直接返回，不再开方
+  const d=Math.sqrt(d2);
   if(d===0){b.x+=0.4;b.y+=0.15;return;} // 完全重合：先抖开一点，避免因 d=0 而永远分不开
   if(d<min){
     const push=min-d;
@@ -1783,132 +1981,135 @@ function anglerp(a,b,t){
   if(d<-Math.PI)d+=Math.PI*2;
   return a+d*t;
 }
-function hitJoystick(x,y){
-  const r=jh.getBoundingClientRect(), r2=jh2.getBoundingClientRect();
-  if(x>=r2.left&&x<=r2.right&&y>=r2.top&&y<=r2.bottom)return 2; // 左下：炮塔
-  if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)return 1;      // 右下：车身
-  return 0;
+/* ============================================================
+   输入层（唯一入口）：命中 → 按下 → 移动 → 松开
+   ============================================================ */
+const JOY_RANGE=34;   // 手指离开按下点 34px 即满速
+const JOY_TRAVEL=28;  // 图标最大位移
+function setBase(){/* 历史兼容：底盘不再跟随 */}
+function setKnob(k,x,y){
+  if(!k)return;
+  k.style.transform="translate("+(x*JOY_TRAVEL).toFixed(1)+"px,"+(y*JOY_TRAVEL).toFixed(1)+"px)";
 }
-function joyAnchor(el){const r=el.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]}
-canvas.addEventListener("touchstart",e=>{
-  if(!started||paused)return;
-  e.preventDefault();
-  if(twoP)return; // 2P 由全局指针事件处理
-  for(const t of e.changedTouches){
-    if(singleHand){ // 单手模式：任意位置 = 移动 + 炮塔转向 + 自动开火（摇杆固定原位）
-      if(touch.active)continue;
-      touch.active=true;touch.id=t.identifier;touch.ox=t.clientX;touch.oy=t.clientY;touch.x=0;touch.y=0;
-      aimTouch.active=true;aimTouch.id=t.identifier;aimTouch.ox=t.clientX;aimTouch.oy=t.clientY;aimTouch.x=0;aimTouch.y=0;
-      hideAimJoy();
-      continue;
-    }
-    const z=hitJoystick(t.clientX,t.clientY);
-    if(z===2&&!aimTouch.active){ // 左下：炮塔转向+开火
-      const a=joyAnchor(jh2);
-      aimTouch.active=true;aimTouch.id=t.identifier;aimTouch.ox=a[0];aimTouch.oy=a[1];aimTouch.x=0;aimTouch.y=0;
-    }else if(z===1&&!touch.active){ // 右下：车身移动
-      const a=joyAnchor(jh);
-      touch.active=true;touch.id=t.identifier;touch.ox=a[0];touch.oy=a[1];touch.x=0;touch.y=0;
-    }
+function hideJoy(){setKnob(jk,0,0)}   // 摇杆图标回中（松手/暂停/回首页共用）
+function hideAimJoy(){setKnob(jk2,0,0)}
+function moveJoy(){setKnob(jk,touch.x,touch.y)}
+function joyInput(which){
+  if(which==="body")return twoP?p1Move:touch;
+  if(which==="aim")return twoP?p1Aim:aimTouch;
+  if(which==="p2body")return p2Move;
+  if(which==="p2aim")return p2Aim;
+  return null;
+}
+function joyKnob(which){return which==="body"?jk:which==="aim"?jk2:which==="p2body"?jk3:jk4}
+/* 命中：圆形判定（半径 + 16px 缓冲）；单人优先炮塔杆 */
+function hitJoystickCircle(x,y){
+  const list=twoP?[["body",jh],["aim",jh2],["p2body",jh3],["p2aim",jh4]]:[["aim",jh2],["body",jh]];
+  for(const it of list){
+    const r=it[1].getBoundingClientRect();
+    if(!r.width)continue;
+    const cx=r.left+r.width/2, cy=r.top+r.height/2, R=r.width/2+16;
+    const dx=x-cx, dy=y-cy;
+    if(dx*dx+dy*dy<=R*R)return it[0];
   }
-},{passive:false});
-canvas.addEventListener("touchmove",e=>{
-  if(!started||paused)return;
-  e.preventDefault();
-  if(twoP)return;
-  for(const t of e.touches){
-    const m=60;
-    if(singleHand&&t.identifier===touch.id){
-      let dx=t.clientX-touch.ox, dy=t.clientY-touch.oy, d=Math.hypot(dx,dy);
-      if(d>m){dx=dx/d*m;dy=dy/d*m}
-      touch.x=dx/m;touch.y=dy/m;
-      aimTouch.x=dx/m;aimTouch.y=dy/m;
-      moveJoy(touch.ox+dx,touch.oy+dy); // 摇杆固定原位，仅杆帽偏转指示方向
-    }else if(t.identifier===aimTouch.id&&aimTouch.active){
-      let dx=t.clientX-aimTouch.ox, dy=t.clientY-aimTouch.oy, d=Math.hypot(dx,dy);
-      if(d>m){dx=dx/d*m;dy=dy/d*m}
-      aimTouch.x=dx/m;aimTouch.y=dy/m;
-      moveAimJoy(aimTouch.ox+dx,aimTouch.oy+dy);
-    }else if(t.identifier===touch.id&&touch.active){
-      let dx=t.clientX-touch.ox, dy=t.clientY-touch.oy, d=Math.hypot(dx,dy);
-      if(d>m){dx=dx/d*m;dy=dy/d*m}
-      touch.x=dx/m;touch.y=dy/m;
-      moveJoy(touch.ox+dx,touch.oy+dy);
-    }
+  return null;
+}
+/* 按下：id 为 touch identifier 或 "mouse"；同一根手指重复派发会被跳过 */
+function pressJoystick(which,x,y,id){
+  if(!started||paused)return false;
+  const inp=joyInput(which);
+  if(!inp)return false;
+  if(inp.active&&inp.id===id)return false;
+  inp.active=true;inp.id=id;inp.ox=x;inp.oy=y;inp.x=0;inp.y=0;
+  setKnob(joyKnob(which),0,0);
+  if(which==="body"&&!twoP&&singleHand){ // 单手：同一根手指兼管炮塔方向
+    aimTouch.active=true;aimTouch.id=id;aimTouch.ox=x;aimTouch.oy=y;aimTouch.x=0;aimTouch.y=0;
+    setKnob(jk2,0,0);
   }
-},{passive:false});
-function endAllTouch(t){
+  return true;
+}
+/* 移动：位移 → 归一化方向（含旋转界面折算）→ 图标 */
+function driveJoystick(inp,x,y,knob,alsoAim){
+  let dx=x-inp.ox, dy=y-inp.oy, d=Math.hypot(dx,dy);
+  if(d>JOY_RANGE){dx=dx/d*JOY_RANGE;dy=dy/d*JOY_RANGE}
+  const rv=rotV(dx,dy);
+  inp.x=rv[0]/JOY_RANGE;inp.y=rv[1]/JOY_RANGE;
+  if(alsoAim){aimTouch.x=inp.x;aimTouch.y=inp.y;}
+  setKnob(knob,inp.x,inp.y);
+}
+function moveJoysticks(id,x,y){
+  if(!started||paused)return;
+  if(twoP){
+    if(id===p1Move.id&&p1Move.active)driveJoystick(p1Move,x,y,jk,false);
+    else if(id===p1Aim.id&&p1Aim.active)driveJoystick(p1Aim,x,y,jk2,false);
+    else if(id===p2Move.id&&p2Move.active)driveJoystick(p2Move,x,y,jk3,false);
+    else if(id===p2Aim.id&&p2Aim.active)driveJoystick(p2Aim,x,y,jk4,false);
+    return;
+  }
   if(singleHand){
-    if(t.identifier===touch.id||t.identifier===aimTouch.id){
-      touch.active=false;touch.id=null;touch.x=0;touch.y=0;
-      aimTouch.active=false;aimTouch.id=null;aimTouch.x=0;aimTouch.y=0;
-      hideJoy();hideAimJoy();restoreJoyPos();
-    }
+    if(touch.active&&id===touch.id)driveJoystick(touch,x,y,jk,true);
     return;
   }
-  if(t.identifier===aimTouch.id){aimTouch.active=false;aimTouch.id=null;aimTouch.x=0;aimTouch.y=0;hideAimJoy()}
-  if(t.identifier===touch.id){touch.active=false;touch.id=null;touch.x=0;touch.y=0;hideJoy()}
+  if(aimTouch.active&&id===aimTouch.id)driveJoystick(aimTouch,x,y,jk2,false);
+  else if(touch.active&&id===touch.id)driveJoystick(touch,x,y,jk,false);
 }
-canvas.addEventListener("touchend",e=>{
-  if(twoP)return;
-  for(const t of e.changedTouches)endAllTouch(t);
-});
-canvas.addEventListener("touchcancel",e=>{
-  if(twoP)return;
-  for(const t of e.changedTouches)endAllTouch(t);
-});
-/* 鼠标控制：桌面浏览器 / HTML 查看器可用鼠标操作（按住拖动 = 摇杆） */
-let mouseDown=null; // null/1(车身)/2(炮塔)/3(单手)
-canvas.addEventListener("mousedown",e=>{
+function releaseJoystick(id){
+  const clear=function(inp,k){if(inp&&inp.id===id){inp.active=false;inp.id=null;inp.x=0;inp.y=0;setKnob(k,0,0);}};
+  if(twoP){clear(p1Move,jk);clear(p1Aim,jk2);clear(p2Move,jk3);clear(p2Aim,jk4);return;}
+  clear(touch,jk);clear(aimTouch,jk2);
+  if(singleHand)restoreJoyPos();
+}
+/* 按坐标找摇杆（摇杆外/边缘兜底）；单手模式任意点都算车身 */
+function pressByPoint(x,y,id){
+  if(!started||paused)return false;
+  if(!twoP&&singleHand)return pressJoystick("body",x,y,id);
+  const w=hitJoystickCircle(x,y);
+  return w?pressJoystick(w,x,y,id):false;
+}
+/* 摇杆圆圈自己接管按下，不依赖 canvas 是否收到、也不怕 HUD 挡在上面 */
+function bindJoyEl(el,which){
+  if(!el)return;
+  el.style.pointerEvents="auto";
+  el.addEventListener("touchstart",function(e){
+    const t=e.changedTouches&&e.changedTouches[0];
+    if(!t)return;
+    if(pressJoystick(which,t.clientX,t.clientY,t.identifier))e.preventDefault();
+  },{passive:false});
+  el.addEventListener("mousedown",function(e){
+    if(pressJoystick(which,e.clientX,e.clientY,"mouse"))e.preventDefault();
+  });
+}
+bindJoyEl(jh,"body");bindJoyEl(jh2,"aim");bindJoyEl(jh3,"p2body");bindJoyEl(jh4,"p2aim");
+/* 全局派发：元素已处理的按下会被幂等跳过，只有漏掉的才在这里补上 */
+document.addEventListener("touchstart",function(e){
+  if(!started)return;
+  let hit=false;
+  for(const t of e.changedTouches){if(pressByPoint(t.clientX,t.clientY,t.identifier))hit=true;}
+  if(hit)e.preventDefault();
+},{passive:false});
+document.addEventListener("touchmove",function(e){
+  if(!started)return;
+  const on=twoP?(p1Move.active||p1Aim.active||p2Move.active||p2Aim.active):(touch.active||aimTouch.active);
+  if(!on)return;
+  e.preventDefault();
+  for(const t of e.changedTouches)moveJoysticks(t.identifier,t.clientX,t.clientY);
+},{passive:false});
+document.addEventListener("touchend",function(e){
+  for(const t of e.changedTouches)releaseJoystick(t.identifier);
+},{passive:false});
+document.addEventListener("touchcancel",function(e){
+  for(const t of e.changedTouches)releaseJoystick(t.identifier);
+},{passive:false});
+/* 鼠标（桌面 / 预览器）：按住摇杆拖动 */
+canvas.addEventListener("mousedown",function(e){
   if(!started||paused)return;
-  e.preventDefault();
-  if(singleHand){ // 单手模式：任意位置 = 移动 + 炮塔（摇杆固定原位）
-    mouseDown=3;
-    touch.active=true;touch.ox=e.clientX;touch.oy=e.clientY;touch.x=0;touch.y=0;
-    aimTouch.active=true;aimTouch.ox=e.clientX;aimTouch.oy=e.clientY;aimTouch.x=0;aimTouch.y=0;
-    hideAimJoy();
-    return;
-  }
-  const z=hitJoystick(e.clientX,e.clientY);
-  if(z===2){mouseDown=2;const a=joyAnchor(jh2);aimTouch.active=true;aimTouch.ox=a[0];aimTouch.oy=a[1];aimTouch.x=0;aimTouch.y=0;showAimJoy()}
-  else if(z===1){mouseDown=1;const a=joyAnchor(jh);touch.active=true;touch.ox=a[0];touch.oy=a[1];touch.x=0;touch.y=0;showJoy()}
+  const w=(!twoP&&singleHand)?"body":hitJoystickCircle(e.clientX,e.clientY);
+  if(w&&pressJoystick(w,e.clientX,e.clientY,"mouse"))e.preventDefault();
 });
-canvas.addEventListener("mousemove",e=>{
-  if(!mouseDown||!started||paused)return;
-  e.preventDefault();
-  const m=60;
-  if(mouseDown===3){
-    let dx=e.clientX-touch.ox, dy=e.clientY-touch.oy, d=Math.hypot(dx,dy);
-    if(d>m){dx=dx/d*m;dy=dy/d*m}
-    touch.x=dx/m;touch.y=dy/m;
-    aimTouch.x=dx/m;aimTouch.y=dy/m;
-    moveJoy(touch.ox+dx,touch.oy+dy); // 摇杆固定原位，仅杆帽偏转
-  }else if(mouseDown===2){
-    let dx=e.clientX-aimTouch.ox, dy=e.clientY-aimTouch.oy, d=Math.hypot(dx,dy);
-    if(d>m){dx=dx/d*m;dy=dy/d*m}
-    aimTouch.x=dx/m;aimTouch.y=dy/m;
-    moveAimJoy(aimTouch.ox+dx,aimTouch.oy+dy);
-  }else if(mouseDown===1){
-    let dx=e.clientX-touch.ox, dy=e.clientY-touch.oy, d=Math.hypot(dx,dy);
-    if(d>m){dx=dx/d*m;dy=dy/d*m}
-    touch.x=dx/m;touch.y=dy/m;
-    moveJoy(touch.ox+dx,touch.oy+dy);
-  }
-});
-window.addEventListener("mouseup",()=>{
-  if(mouseDown===3){touch.active=false;touch.x=0;touch.y=0;aimTouch.active=false;aimTouch.x=0;aimTouch.y=0;hideJoy();hideAimJoy();restoreJoyPos();}
-  if(mouseDown===2){aimTouch.active=false;aimTouch.x=0;aimTouch.y=0;hideAimJoy()}
-  if(mouseDown===1){touch.active=false;touch.x=0;touch.y=0;hideJoy()}
-  mouseDown=null;
-});
-
-/* 摇杆常驻：位置固定，方向帽随拖动偏移（半径 28px） */
-function showJoy(){jk.style.transform="translate(0px,0px)"}
-function moveJoy(){jk.style.transform="translate("+(touch.x*28).toFixed(1)+"px,"+(touch.y*28).toFixed(1)+"px)"}
-function hideJoy(){jk.style.transform="translate(0px,0px)"}
-function showAimJoy(){jk2.style.transform="translate(0px,0px)"}
-function moveAimJoy(){jk2.style.transform="translate("+(aimTouch.x*28).toFixed(1)+"px,"+(aimTouch.y*28).toFixed(1)+"px)"}
-function hideAimJoy(){jk2.style.transform="translate(0px,0px)"}
+document.addEventListener("mousemove",function(e){
+  moveJoysticks("mouse",e.clientX,e.clientY);
+},{passive:false});
+document.addEventListener("mouseup",function(){releaseJoystick("mouse")});
 
 /* 兵巢绘制：深红大球（比 Boss 更大）+ 血条 */
 function drawNest(n,camX,camY,scale){
@@ -1930,7 +2131,8 @@ function loop(){
   fpsFrames++;
   const _now=performance.now();
   if(_now-fpsLast>=500){
-    fpsEl.textContent="FPS："+Math.round(fpsFrames*1000/(_now-fpsLast));
+    fpsVal=Math.round(fpsFrames*1000/(_now-fpsLast));
+    fpsEl.textContent="FPS："+fpsVal;
     fpsFrames=0;fpsLast=_now;
   }
   ctx.fillStyle="#181818";ctx.fillRect(0,0,W,H);
@@ -1944,21 +2146,20 @@ function loop(){
   if(player&&player.score<6700)scorePopShown=false; // 低于阈值解锁，可再次触发
   if(!paused){
     gameNow=_now;
-    playerHist.push({x:player.x,y:player.y,t:gameNow}); // AI 平滑瞄准的位置历史
-    while(playerHist.length&&gameNow-playerHist[0].t>350)playerHist.shift(); // 保留约0.35s
-    if(twoP&&player2){
-      player2Hist.push({x:player2.x,y:player2.y,t:gameNow});
-      while(player2Hist.length&&gameNow-player2Hist[0].t>350)player2Hist.shift();
-    }
+    histPush(playerHist,player.x,player.y,gameNow); // AI 平滑瞄准的位置历史（环形缓冲，无需 shift）
+    if(twoP&&player2)histPush(player2Hist,player2.x,player2.y,gameNow);
     if(twoP)updateTwoP();else player.update();
     updateSmoke(); // 烟雾计时与 AI 失能
+    /* 回满血即重置"首次受击"计时：本命只要回满过一次，"这你秒我？"可以重新触发 */
+    if(player.hp>=player.hpMax)player.hitAt=0;
+    if(player2&&player2.hp>=player2.hpMax)player2.hitAt=0;
     /* 边界触碰：触碰时发光增强，离开后衰减 */
     const tL=player.x<=player.r+2, tR=player.x>=worldSize-player.r-2, tT=player.y<=player.r+2, tB=player.y>=worldSize-player.r-2;
     if(tL||tR||tT||tB)boundaryGlow=Math.min(1,boundaryGlow+0.15);
     else boundaryGlow=Math.max(0,boundaryGlow-0.04);
     bullets.forEach(b=>b.update());
     for(let i=explosions.length-1;i>=0;i--){const ex=explosions[i];ex.r+=6;if(ex.r>=ex.maxR)explosions.splice(i,1);} // 爆炸特效推进（每帧一次，与视角数无关）
-    bullets=bullets.filter(b=>b.life>0);
+    {let bw=0;for(let i=0;i<bullets.length;i++){const b=bullets[i];if(b.life>0)bullets[bw++]=b;}bullets.length=bw;} // 就地压缩，零分配
     enemies.forEach(e=>e.update());
     /* 残骸惯性滑行：继承死亡瞬间速度，较快摩擦停下（残骸是死体，滑一段即停但仍保留惯性感）；每帧掉 1 滴血 */
     for(let wi=wrecks.length-1;wi>=0;wi--){
@@ -1984,19 +2185,19 @@ function loop(){
     for(let bi=bullets.length-1;bi>=0;bi--){
       const b=bullets[bi];
       let done=false;
-      for(let si=shapes.length-1;si>=0;si--){
-        const s=shapes[si];
-        if(Math.hypot(b.x-s.x,b.y-s.y)<b.r+s.r){
-          s.hp-=b.dmg;b.pierced++;
-          if(s.hp<=0){
-            if(b.owner===player||b.owner===player2)b.owner.gainExp(s.exp);
-            shapes.splice(si,1);
-            if(shapes.length<200&&player.level<50)shapes.push(new Shape()); // 满级后暂停形状生成
-          }
-          if(b.pierced>b.pen)done=true; // 穿透次数用尽才消失
-          break;
+      const hitShape=eachShapeNear(b.x,b.y,b.r+30,function(s){ // 只查相邻网格的方块（原来每颗子弹扫全部 200 个）
+        const dx=b.x-s.x,dy=b.y-s.y,rr=b.r+s.r;
+        if(dx*dx+dy*dy>=rr*rr)return false;
+        s.hp-=b.dmg;b.pierced++;
+        if(s.hp<=0){
+          if(b.owner===player||b.owner===player2)b.owner.gainExp(s.exp);
+          const k=shapes.indexOf(s);if(k>=0)shapes.splice(k,1);
+          if(shapes.length<200&&player.level<50)shapes.push(new Shape()); // 满级后暂停形状生成
+          markShapesDirty();
         }
-      }
+        return true;
+      });
+      if(hitShape&&b.pierced>b.pen)done=true; // 穿透次数用尽才消失
       if(!done){
         /* 玩家子弹打玩家（跳过自身）与所有敌人；AI 子弹只打玩家——AI 坦克之间不误伤（Boss 同） */
         const isPB=(b.owner===player||b.owner===player2);
@@ -2006,9 +2207,10 @@ function loop(){
           if(Math.hypot(b.x-t.x,b.y-t.y)<b.r+t.r){
             if(t.invisible&&!t.revealed){t.revealed=true;b.pierced++;done=true;continue;} // 隐形坦克免疫第1次伤害并显型（挡下这颗子弹）
             t.hp-=b.dmg;b.pierced++;
+            if((t===player||t===player2)&&!t.hitAt)t.hitAt=gameNow; // 本命第一次挨打的时间
             if(t.hp<=0){
-              if(t===player){die();}
-              else if(t===player2){p2Die();}
+              if(t===player){die({kind:'tank',k:b.owner});}
+              else if(t===player2){p2Die({kind:'tank',k:b.owner});}
               else{
                 if(b.owner===player||b.owner===player2){const ow=b.owner;ow.kills++;ow.score+=t.score||100;ow.gainExp(t.exp||30);}
                 addWreck(t.x,t.y,t.r,t.mass,t.angle,undefined,false,t.vx,t.vy); // AI/Boss/隐形坦克残骸（保留惯性）
@@ -2036,19 +2238,24 @@ function loop(){
           }
         }
       }
-      /* 残骸：任意子弹（玩家/AI）都可击中；摧毁不获得分数与经验 */
+      /* 残骸：任意子弹（玩家/AI）都可击中；玩家击毁得 1 经验 +1 分 */
       if(!done){
         for(let wi=wrecks.length-1;wi>=0;wi--){
           const w=wrecks[wi];
           if(Math.hypot(b.x-w.x,b.y-w.y)<b.r+w.r){
             w.hp-=b.dmg;b.pierced++;
-            if(w.hp<=0){const ex=w.x,ey=w.y;wrecks.splice(wi,1);wreckExplode(ex,ey);} // 被击毁（非自然消亡）：50%爆炸
+            if(w.hp<=0){
+              const ex=w.x,ey=w.y;wrecks.splice(wi,1);
+              const ow=(b.owner===player||b.owner===player2)?b.owner:null;
+              if(ow){ow.gainExp(1);ow.score+=1;} // 击败残骸：一点经验、一分
+              wreckExplode(ex,ey,ow); // 被击毁（非自然消亡）：50%爆炸，波及击杀归该玩家
+            }
             if(b.pierced>b.pen)done=true;
             break;
           }
         }
       }
-      if(done)bullets.splice(bi,1);
+      if(done){const last=bullets.length-1;if(bi!==last)bullets[bi]=bullets[last];bullets.pop();} // 交换弹出，避免 splice 整体移位
     }
   }
 
@@ -2060,10 +2267,10 @@ function loop(){
     const sc1=Math.min(hw/820,H/820)/player.getFov();
     const sc2=Math.min(hw/820,H/820)/player2.getFov();
     ctx.save();ctx.beginPath();ctx.rect(0,0,hw,H);ctx.clip();ctx.translate(hw/2-W/2,0);
-    drawWorldView(player.x,player.y,sc1,player);
+    drawWorldView(player.x,player.y,sc1,player,hw);
     ctx.restore();
     ctx.save();ctx.beginPath();ctx.rect(hw,0,hw,H);ctx.clip();ctx.translate(hw+hw/2-W/2,0);
-    drawWorldView(player2.x,player2.y,sc2,player2);
+    drawWorldView(player2.x,player2.y,sc2,player2,hw);
     ctx.restore();
     ctx.fillStyle="rgba(150,185,235,0.6)";ctx.fillRect(hw-1,0,2,H); // 中缝分隔
   }else{
@@ -2097,7 +2304,11 @@ function loop(){
   requestAnimationFrame(loop);
 }
 /* 世界渲染：camX/camY 相机、scale 缩放、focus 视角主人（边界光晕用它的位置） */
-function drawWorldView(camX,camY,scale,focus){
+function drawWorldView(camX,camY,scale,focus,viewW){
+  /* 视野裁剪框（世界坐标）：分屏时传半屏宽度，屏幕外的实体直接跳过，不做路径构建 */
+  const _vw=(viewW||W)/2/scale+8, _vh=H/2/scale+8;
+  const _x0=camX-_vw,_x1=camX+_vw,_y0=camY-_vh,_y1=camY+_vh;
+  function vis(x,y,r){return x+r>_x0&&x-r<_x1&&y+r>_y0&&y-r<_y1;}
   const sxL=(0-camX)*scale+W/2, sxR=(worldSize-camX)*scale+W/2;
   const syT=(0-camY)*scale+H/2, syB=(worldSize-camY)*scale+H/2;
   ctx.save();
@@ -2130,9 +2341,10 @@ function drawWorldView(camX,camY,scale,focus){
     if(focus.y>=worldSize-focus.r-2)halfGlow((focus.x-camX)*scale+W/2,syB,"down");
   }
   ctx.restore();
-  shapes.forEach(s=>s.draw(camX,camY,scale));
-  wrecks.forEach(w=>drawWreck(w,camX,camY,scale));
+  for(let i=0;i<shapes.length;i++){const sh=shapes[i];if(vis(sh.x,sh.y,sh.r))sh.draw(camX,camY,scale);}
+  for(let i=0;i<wrecks.length;i++){const w=wrecks[i];if(vis(w.x,w.y,w.r))drawWreck(w,camX,camY,scale);}
   for(const ex of explosions){
+    if(!vis(ex.x,ex.y,ex.maxR))continue;
     const p=ex.r/ex.maxR;
     ctx.save();
     ctx.translate((ex.x-camX)*scale+W/2,(ex.y-camY)*scale+H/2);
@@ -2142,9 +2354,9 @@ function drawWorldView(camX,camY,scale,focus){
     ctx.beginPath();ctx.arc(0,0,ex.r*scale,0,Math.PI*2);ctx.stroke();
     ctx.restore();
   }
-  enemies.forEach(e=>e.draw(camX,camY,scale));
-  nests.forEach(n=>drawNest(n,camX,camY,scale));
-  bullets.forEach(b=>b.draw(camX,camY,scale));
+  for(let i=0;i<enemies.length;i++){const e=enemies[i];if(vis(e.x,e.y,e.r))e.draw(camX,camY,scale);}
+  for(let i=0;i<nests.length;i++){const n=nests[i];if(vis(n.x,n.y,n.r))drawNest(n,camX,camY,scale);}
+  for(let i=0;i<bullets.length;i++){const b=bullets[i];if(vis(b.x,b.y,b.r))b.draw(camX,camY,scale);}
   if(!twoP||player.hp>0)player.draw(camX,camY,scale);
   drawP2(camX,camY,scale);
   drawSmoke(camX,camY,scale);
@@ -2304,7 +2516,7 @@ setInterval(()=>{
 },1000);
 /* 游玩计时：仅在实际游玩时累加（暂停/死亡不计时，复活续计）；同时刷新 Boss/兵巢倒计时 */
 setInterval(()=>{
-  if(started&&!paused){playTime++;updateTimer();}
+  if(started){playTime++;updateTimer();} // 主计时：开始游戏后一直走，只有回到首页(未开始)才停
   updateCd();
 },1000);
 </script>
