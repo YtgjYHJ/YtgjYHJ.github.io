@@ -8,6 +8,8 @@
 <title>Mini Diep 横屏锁定版</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='%234285F4'/%3E%3Crect x='32' y='26' width='28' height='12' rx='2' fill='%23222222'/%3E%3C/svg%3E">
 <style>
+  .rline{opacity:0;transform:translateY(10px);transition:opacity .28s ease,transform .28s ease}
+  .rline.on{opacity:1;transform:none}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{position:fixed;inset:0;width:100%;height:100%;background:#111;overflow:hidden;font-family:system-ui}
 #gameWrap{position:absolute;left:0;top:0;width:100%;height:100%;background:#181818;overflow:hidden}
@@ -282,10 +284,17 @@ html,body{position:fixed;inset:0;width:100%;height:100%;background:#111;overflow
   <div id="modeOverlay" style="display:none;position:absolute;inset:0;background:rgba(6,10,20,0.95);z-index:200;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;pointer-events:auto">
     <h1 style="color:#fff;font-size:22px;margin:0 0 8px;letter-spacing:2px">选择玩法</h1>
     <button style="width:min(78vw,420px);padding:15px;font-size:17px;border:none;border-radius:10px;background:#4285F4;color:#fff;cursor:pointer" onclick="startGame('classic')">经典模式</button>
-    <button style="width:min(78vw,420px);padding:15px;font-size:17px;border:none;border-radius:10px;background:#c0392b;color:#fff;cursor:pointer" onclick="startGame('pvp')">双人 PVP（同屏对战）</button>
+    <button style="width:min(78vw,420px);padding:15px;font-size:17px;border:none;border-radius:10px;background:#c0392b;color:#fff;cursor:pointer" onclick="startGame('pvp')">双人 PVP（同屏对战 · 五局三胜）</button>
     <button style="width:min(78vw,420px);padding:15px;font-size:17px;border:none;border-radius:10px;background:#2e9e5b;color:#fff;cursor:pointer" onclick="startGame('coop')">双人合作（共同打怪）</button>
     <button disabled style="width:min(78vw,420px);padding:15px;font-size:17px;border:none;border-radius:10px;background:#2c3444;color:#7f8a9e;cursor:not-allowed">敬请期待</button>
     <button style="margin-top:6px;padding:9px 26px;font-size:14px;border:1px solid #33415a;border-radius:9px;background:transparent;color:#8a93a5;cursor:pointer" onclick="closeModeSelect()">返回</button>
+  </div>
+  <div id="roundOverlay" style="display:none;position:absolute;inset:0;background:rgba(5,8,16,0.9);z-index:230;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;pointer-events:auto">
+    <div id="roundMark" style="font-size:min(26vmin,150px);font-weight:900;line-height:1;letter-spacing:2px;transform:translateX(45px);margin-bottom:2vmin;transition:color .2s">掉！</div>
+    <div class="rline" id="rl1" style="font-size:14px;color:#9fb3d1;letter-spacing:3px">第 <span id="roundNo">1</span> 局结束</div>
+    <div class="rline" id="roundScore" style="font-size:40px;font-weight:bold;margin:1.2vmin 0 0.4vmin;letter-spacing:4px;color:#fff">0 : 0</div>
+    <div class="rline" id="roundWinner" style="font-size:16px;color:#ffd166;margin-bottom:2.4vmin"></div>
+    <button class="rline" id="roundNextBtn" onclick="pvpNextRound()" style="border:none;border-radius:24px;padding:12px 44px;font-size:17px;font-weight:bold;color:#fff;background:#4285F4;box-shadow:0 4px 18px rgba(66,133,244,0.4)">下一局</button>
   </div>
   <div id="logOverlay" style="display:none;position:absolute;inset:0;background:rgba(6,10,20,0.97);z-index:210;flex-direction:column;padding:14px;pointer-events:auto">
     <div style="color:#fff;font-size:19px;text-align:center;margin:6px 0 10px;letter-spacing:2px">更新日志</div>
@@ -782,7 +791,7 @@ const p1Aim={active:false,id:null,ox:0,oy:0,x:0,y:0};
 const p2Move={active:false,id:null,ox:0,oy:0,x:0,y:0};
 const p2Aim={active:false,id:null,ox:0,oy:0,x:0,y:0};
 let p1DeadTimer=0,p2DeadTimer=0,p1Kills=0,p2Kills=0;
-const P2_COLOR="#e74c3c";
+const P1_COLOR="#4285F4";const P2_COLOR="#e74c3c";
 /* HUD 脏检查缓存：数值没变就不碰 DOM，避免每帧重排 */
 const hudCache={lv:-1,hpPct:-1,hue:-1,hpTxt:"",sc:"",exp:"",pts:-1,power:-1,vPct:-1};
 const TIER_NAMES={1:"轻坦",2:"中坦",3:"重坦"};
@@ -1288,7 +1297,10 @@ const CHANGELOG=[
 {v:140,t:"性能优化：方块空间网格碰撞、位置历史环形缓冲、子弹就地压缩、分屏视野裁剪；清理死代码",d:"2026-11-27"},
 {v:141,t:"新增死亡标记：按优先级给出死因（炸队友·非PVP/一秒被秒/卡顿/早夭/复活再死/围殴/满级/差五级/残骸爆炸/背刺/小兵），同优先级多条分行列出；双人各自半屏飘字",d:"2026-11-27"},
 {v:142,t:"死亡标记：PVP 被对手打死只显示\"掉！\"；合作模式被队友打死为\"不是有人炸队友\"",d:"2026-11-27"},
-{v:143,t:"主页版本号改为自动读取更新日志最新版，不再写死",d:"2026-11-27"}
+{v:143,t:"主页版本号改为自动读取更新日志最新版，不再写死",d:"2026-11-27"},
+{v:144,t:"PVP 改为回合制：双方随机位置出生、被击败先弹比分、确认后清等级重开一局（地图与残骸保留），五局三胜后回主界面",d:"2026-11-29"},
+{v:145,t:"PVP 比分界面：最大字「掉！」用胜者颜色显示，其余比分行逐行淡入",d:"2026-11-29"},
+{v:146,t:"比分界面的「拿下本局」改为按击杀方判定，平分时不再误显示 P2",d:"2026-11-29"}
 ];
 /* 主页版本号：直接取更新日志最新一条，避免忘记改 */
 (function(){try{const el=document.querySelector(".ver");if(el&&typeof CHANGELOG!=="undefined")el.textContent="V"+Math.max.apply(null,CHANGELOG.map(function(x){return x.v;}));}catch(e){}})();
@@ -1414,19 +1426,9 @@ function respawn2P(p,isP1){
 function p2Die(cause){
   flashDeathMark(deathMarkP2,evalDeathMark(player2,cause||{kind:'none'}));
   addWreck(player2.x,player2.y,player2.r,player2.mass,player2.angle,player2.tank,false,player2.vx,player2.vy);
-  player2.hp=0;p2DeadTimer=180;
-  if(twoP==='pvp'){p1Kills++;checkPvpWin();}
-}
-function checkPvpWin(){
-  if(twoP!=='pvp')return;
-  if(p1Kills>=5||p2Kills>=5){
-    started=false;paused=true;
-    document.getElementById("overStats").innerHTML="<b>"+(p1Kills>=5?"P1":"P2")+" 获胜</b>　比分 "+p1Kills+" : "+p2Kills;
-    document.getElementById("reviveTip").textContent="先击毁对方 5 次获胜";
-    const rb=document.getElementById("reviveBtn");rb.style.display="none";
-    for(const b of document.querySelectorAll("#over button")){if(b.textContent.indexOf("再来一局")>=0)b.onclick=()=>startGame('pvp');}
-    document.getElementById("over").style.display="flex";
-  }
+  player2.hp=0;
+  if(twoP==='pvp'){p2DeadTimer=0;p1Kills++;showRoundResult(true);return;} // 先弹比分，确认后再开下一局
+  p2DeadTimer=180;
 }
 function drawP2(camX,camY,scale){
   if(!twoP||!player2||player2.hp<=0)return;
@@ -1661,8 +1663,9 @@ function die(cause){
   const _mk=evalDeathMark(player,cause||{kind:'none'});
   if(twoP){
     addWreck(player.x,player.y,player.r,player.mass,player.angle,player.tank,false,player.vx,player.vy);
-    player.hp=0;p1DeadTimer=180;flashDeathMark(deathMarkP1,_mk);
-    if(twoP==='pvp'){p2Kills++;checkPvpWin();}
+    player.hp=0;flashDeathMark(deathMarkP1,_mk);
+    if(twoP==='pvp'){p1DeadTimer=0;p2Kills++;showRoundResult(false);return;} // 先弹比分，确认后再开下一局
+    p1DeadTimer=180;
     return;
   }
   addWreck(player.x,player.y,player.r,player.mass,player.angle,player.tank,false,player.vx,player.vy); // 玩家残骸（保留惯性）
@@ -1854,6 +1857,65 @@ function spawnNestAI(n){
   a.nestGuard=true;
   enemies.push(a);
 }
+/* ===== PVP 回合制：随机出生、每局重置等级、地图不动（方块/残骸保留） ===== */
+const PVP_WIN=3; // 五局三胜：先赢 3 局
+let pvpRound=1;
+function pvpSpawnPair(){
+  const m=300, span=worldSize-2*m;
+  const a={x:m+Math.random()*span,y:m+Math.random()*span};
+  let b={x:m+Math.random()*span,y:m+Math.random()*span};
+  for(let i=0;i<80;i++){
+    b={x:m+Math.random()*span,y:m+Math.random()*span};
+    if(Math.hypot(a.x-b.x,a.y-b.y)>=1300)break; // 尽量离远一点
+  }
+  return [a,b];
+}
+function placePvpRound(){
+  const ps=pvpSpawnPair();
+  [player,player2].forEach(function(p,i){
+    if(!p)return;
+    p.x=ps[i].x;p.y=ps[i].y;p.vx=0;p.vy=0;p.angle=0;p.bodyAngle=0;
+    p.hp=p.hpMax;p.hitAt=0;p.lifeStart=performance.now();p.respawnAt=performance.now();
+  });
+}
+/* 清等级：等级/经验/加点/进化/质量全部回到初始，血量回满（地图与其他东西不动） */
+function resetPvpPlayer(p){
+  p.level=1;p.exp=0;p.points=0;p.statLv=[0,0,0,0,0,0,0,0];p.tank=0;p.skippedTier=0;
+  p.massTier=0;p.massBonus=0;p.mass=1;p.score=0;p.kills=0;
+  p.applyStats();p.hp=p.hpMax;
+  p.angle=0;p.bodyAngle=0;p.vx=0;p.vy=0;p.fireTimer=0;
+  p.hitAt=0;p.lifeStart=performance.now();p.respawnAt=performance.now();
+}
+/* 比分界面：最大字是「掉！」，用胜者（击杀方）颜色；其余内容逐行淡入 */
+let pvpRoundTimers=[];
+function showRoundResult(winnerIsP1){
+  pvpRoundTimers.forEach(clearTimeout);pvpRoundTimers=[];
+  const win=p1Kills>=PVP_WIN||p2Kills>=PVP_WIN;
+  const col=winnerIsP1?P1_COLOR:P2_COLOR;
+  const mk=document.getElementById("roundMark");
+  mk.textContent="掉！";mk.style.color=col;mk.style.textShadow="0 0 40px "+col+",0 0 12px "+col;
+  document.getElementById("roundNo").textContent=pvpRound;
+  document.getElementById("roundScore").textContent=p1Kills+" : "+p2Kills;
+  document.getElementById("roundWinner").textContent=win?((p1Kills>=PVP_WIN?"P1":"P2")+" 赢得比赛！"):(winnerIsP1?"P1 拿下本局":"P2 拿下本局");
+  document.getElementById("roundNextBtn").textContent=win?"返回主界面":"下一局";
+  const lines=["rl1","roundScore","roundWinner","roundNextBtn"].map(function(id){return document.getElementById(id);});
+  lines.forEach(function(el){el.classList.remove("on");});
+  document.getElementById("roundOverlay").style.display="flex";
+  const delays=[160,420,680,980];
+  lines.forEach(function(el,i){pvpRoundTimers.push(setTimeout(function(){el.classList.add("on");},delays[i]));});
+  paused=true;
+}
+function pvpNextRound(){
+  pvpRoundTimers.forEach(clearTimeout);pvpRoundTimers=[];
+  document.getElementById("roundOverlay").style.display="none";
+  if(twoP!=='pvp')return;
+  if(p1Kills>=PVP_WIN||p2Kills>=PVP_WIN){backToHome();return;} // 达到获胜标准：回主界面
+  pvpRound++;
+  p1DeadTimer=0;p2DeadTimer=0;
+  resetPvpPlayer(player);resetPvpPlayer(player2);
+  placePvpRound();
+  paused=false;
+}
 function init(){
   player=new Player();
   if(twoP){
@@ -1868,6 +1930,7 @@ function init(){
   for(let i=0;i<220;i++) shapes.push(new Shape());
   markShapesDirty();
   if(twoP!=='pvp')for(let i=0;i<10;i++) enemies.push(spawnEnemy()); // PVP：纯对枪，不生成 AI
+  if(twoP==='pvp'){pvpRound=1;placePvpRound();} // PVP：双方随机不同位置出生
 }
 
 /* 键盘 WASD 移动监听（设置开启时生效，并阻止页面滚动） */
@@ -1946,6 +2009,7 @@ function backToHome(){
   paused=false;
   document.getElementById("pauseOverlay").style.display="none";
   document.getElementById("over").style.display="none";
+  document.getElementById("roundOverlay").style.display="none";
   document.getElementById("powerOverlay").style.display="none";
   document.getElementById("devOverlay").style.display="none";
   document.getElementById("devBadge").style.display="none";
